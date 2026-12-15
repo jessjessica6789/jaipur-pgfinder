@@ -39,6 +39,9 @@ jobs:
           mkdir -p dist/sitemap-tests
           cp sitemap-tests/*.xml dist/sitemap-tests/
           test "$(find dist/sitemap-tests -name '*.xml' | wc -l)" -eq 3
+      - name: Publish plain text sitemap test
+        run: |
+          cp sitemap-test.txt dist/sitemap-test.txt
       - name: Create Pages project if needed
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
