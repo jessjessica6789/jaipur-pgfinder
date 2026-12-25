@@ -22,7 +22,7 @@ import math
 # ----------------------------------------------------------------------------
 # LOCKED CONSTANTS
 # ----------------------------------------------------------------------------
-SITE_URL = "https://jaipur-pgfinder.pages.dev"
+SITE_URL = "https://jaipur-pgfinder.cv"
 SITE_NAME = "Jaipur PG & Hostel Finder – Verified Hostels, PG & Rooms Index"
 CITY_NAME = "Jaipur"
 STATE_NAME = "Rajasthan"
@@ -510,3 +510,34 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# JAIPUR_CV_DOMAIN_AND_GSC_POSTBUILD_FIX
+from pathlib import Path as _JPath
+import re as _JRe
+
+_jroot = _JPath("dist")
+_jold = "https://jaipur-pgfinder.pages.dev"
+_jnew = "https://jaipur-pgfinder.cv"
+_jtoken = "4s3kMN41DOLYrZWj2sVyN6x-l1fv-3-c3dUeWv0AprI"
+_jtag = f'<meta name="google-site-verification" content="{_jtoken}" />'
+_jhtml = 0
+_jxml = 0
+
+if _jroot.exists():
+    for _jf in _jroot.rglob("*"):
+        if not _jf.is_file() or _jf.suffix.lower() not in (".html", ".xml", ".txt"):
+            continue
+        _js = _jf.read_text(encoding="utf-8", errors="replace")
+        _js = _js.replace(_jold, _jnew)
+        if _jf.suffix.lower() == ".html":
+            if _JRe.search(r'<meta\\s+name=["\\']google-site-verification["\\']', _js, _JRe.I):
+                _js = _JRe.sub(r'<meta\\s+name=["\\']google-site-verification["\\'][^>]*>', _jtag, _js, count=1, flags=_JRe.I)
+            else:
+                _js = _JRe.sub(r'(<head\\b[^>]*>)', lambda m: m.group(1)+_jtag, _js, count=1, flags=_JRe.I)
+            _jhtml += 1
+        elif _jf.suffix.lower() == ".xml":
+            _jxml += 1
+        _jf.write_text(_js, encoding="utf-8")
+
+    print("Jaipur custom-domain/GSC post-build fix:", _jhtml, "HTML files;", _jxml, "XML files")
