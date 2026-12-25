@@ -1,53 +1,104 @@
 name: Build and Deploy Cloudflare Pages
+
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+
 permissions:
   contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+
       - uses: actions/setup-python@v6
         with:
           python-version: "3.x"
+
       - name: Build website
         run: |
           python3 -m py_compile build.py
           python3 build.py
-          test -d dist
-          test -n "$(ls -A dist)"
-      - name: Check homepage
-        run: |
           test -s dist/index.html
-          echo "Homepage generated successfully"
-      - name: Add Google verification
+          rm -f dist/sitemap-old.xml
+
+      - name: Apply Jaipur Google verification
         run: |
           python3 - <<'VERIFY'
           from pathlib import Path
           import re
-          tag = '<meta name="google-site-verification" content="vapOlUCjYEmE4uCMUSw-0E497a62HAEgCA4bNFUZtkk" />'
-          for f in Path("dist").rglob("*.html"):
+
+          token = "4s3kMN41DOLYrZWj2sVyN6x-l1fv-3-c3dUeWv0AprI"
+          tag = f'<meta name="google-site-verification" content="{token}" />'
+
+          files = list(Path("dist").rglob("*.html"))
+          for f in files:
               html = f.read_text(encoding="utf-8")
-              if "google-site-verification" not in html:
-                  updated, count = re.subn(r"</head\s*>", tag + "\n</head>", html, count=1, flags=re.I)
-                  if count:
-                      f.write_text(updated, encoding="utf-8")
+              pattern = r'<meta\s+name=["\']google-site-verification["\'][^>]*>'
+              if re.search(pattern, html, re.I):
+                  html = re.sub(pattern, lambda m: tag, html, count=1, flags=re.I)
+              else:
+                  html, count = re.subn(
+                      r'<head\b[^>]*>',
+                      lambda m: m.group(0) + "\n" + tag,
+                      html, count=1, flags=re.I
+                  )
+                  if not count:
+                      raise SystemExit(f"Missing head tag: {f}")
+              f.write_text(html, encoding="utf-8")
+
+          homepage = Path("dist/index.html").read_text(encoding="utf-8")
+          assert token in homepage, "Google verification missing"
+          print("Verified HTML pages:", len(files))
           VERIFY
-      - name: Publish sitemap test samples
+
+      - name: Validate domain and sitemaps
         run: |
-          mkdir -p dist/sitemap-tests
-          cp sitemap-tests/*.xml dist/sitemap-tests/
-          test "$(find dist/sitemap-tests -name '*.xml' | wc -l)" -eq 3
-      - name: Publish plain text sitemap test
-        run: |
-          cp sitemap-test.txt dist/sitemap-test.txt
+          python3 - <<'CHECK'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          root = Path("dist")
+          domain = "https://jaipur-pgfinder.cv"
+          index = root / "sitemap.xml"
+          robots = (root / "robots.txt").read_text()
+
+          assert f"Sitemap: {domain}/sitemap.xml" in robots
+          tree = ET.parse(index)
+          ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+          children = [
+              x.text for x in tree.findall(".//s:sitemap/s:loc", ns)
+          ]
+          assert children, "No child sitemaps found"
+
+          total = 0
+          for url in children:
+              assert url.startswith(domain + "/"), url
+              filename = url.rsplit("/", 1)[-1]
+              path = root / filename
+              assert path.is_file(), f"Missing sitemap: {filename}"
+              sitemap = ET.parse(path)
+              locs = [x.text for x in sitemap.findall(".//s:url/s:loc", ns)]
+              assert all(x.startswith(domain + "/") for x in locs)
+              total += len(locs)
+
+          assert not (root / "sitemap-old.xml").exists()
+          print("Sitemap files:", len(children))
+          print("Sitemap page URLs:", total)
+          print("Domain and robots validation passed.")
+          CHECK
+
       - name: Create Pages project if needed
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           npx --yes wrangler pages project list | grep -Fq jaipur-pgfinder || npx --yes wrangler pages project create jaipur-pgfinder --production-branch main
+
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
